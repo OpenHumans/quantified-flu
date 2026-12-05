@@ -68,11 +68,11 @@ def fetch_googlefit_data(oh_id, send_email=False):
             send_first_no_data_email(oh_id, oh_access_token)
 
     except Exception as e:
+        # update_data_imports queues every member again twice a day, so a
+        # failed fetch is retried then.
         import traceback
         print("Fetching googlefit data failed: {}".format(e))
         print(traceback.format_exc())
-        # queue to retry later
-        fetch_googlefit_data.apply_async(args=[oh_id], countdown=3600)
         raise
 
 
