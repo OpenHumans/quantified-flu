@@ -113,7 +113,6 @@ TIME_ZONE = "UTC"
 
 USE_I18N = True
 
-USE_L10N = True
 
 USE_TZ = True
 
@@ -168,6 +167,14 @@ SLACK_WEBHOOK_URL = os.getenv("SLACK_WEBHOOK_URL")
 # Configure Django App for Heroku.
 if ON_HEROKU:
     django_heroku.settings(locals())
+    # django-heroku sets STATICFILES_STORAGE, which Django 5.1 and later
+    # ignore; STORAGES is the setting they read.
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {
+            "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        },
+    }
 
 
 REMOTE = os.getenv("REMOTE")

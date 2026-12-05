@@ -13,16 +13,14 @@ if redis_url.startswith("rediss://"):
     redis_url += "?ssl_cert_reqs=none"
 
 
-app.conf.update(
-    CELERY_BROKER_URL=redis_url,
-    CELERY_RESULT_BACKEND=redis_url,
-)
-
 # Using a string here means the worker doesn't have to serialize
 # the configuration object to child processes.
 # - namespace='CELERY' means all celery-related configuration keys
 #   should have a `CELERY_` prefix.
 app.config_from_object("django.conf:settings", namespace="CELERY")
+
+app.conf.broker_url = redis_url
+app.conf.result_backend = redis_url
 
 # Load task modules from all registered Django app configs.
 app.autodiscover_tasks()

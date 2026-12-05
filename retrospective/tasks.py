@@ -1,7 +1,6 @@
 import json
 
 from celery import shared_task
-from celery.decorators import task
 
 from django.contrib.auth import get_user_model
 
@@ -126,7 +125,7 @@ def analyze_garmin_event(garmin_data, event):
 
 
 
-@task
+@shared_task
 def analyze_event(event_id):
     event = RetrospectiveEvent.objects.get(id=event_id)
     oh_member = event.member
@@ -218,7 +217,7 @@ def analyze_event(event_id):
                 pass
 
 
-@task
+@shared_task
 def update_fitbit_data(fitbit_member_id):
     fitbit_member = FitbitMember.objects.get(id=fitbit_member_id)
     restart_job = fetch_fitbit_data(fitbit_member)
@@ -260,7 +259,7 @@ def set_symptomwearablereport(oh_member, data_source, start, end, data):
         wearable_report.save()
 
 
-@task
+@shared_task
 def add_wearable_to_symptom(oh_member_id):
     oh_member = OpenHumansMember.objects.get(oh_id=oh_member_id)
     if SymptomReport.objects.filter(member=oh_member).count():

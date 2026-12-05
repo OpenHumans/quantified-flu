@@ -9,24 +9,20 @@ pre-commit = "*"
 ipython = "*"
 
 [packages]
-celery = "4.4.7"
-django = "*"
-django-heroku = "*"
-gunicorn = "*"
-django-open-humans = "*"
-redis = "*"
-pandas = "*"
-arrow = "*"
-django-timezone-field = "*"
-sentry-sdk = "*"
-open-humans-api = ">=0.2.6"
-google-api-python-client = "*"
-google-auth = "*"
-google-auth-oauthlib = "*"
-google-auth-httplib2 = "*"
+celery = {version = "~=5.5", extras = ["redis"]}
+django = "~=5.2.0"
+django-heroku = "==0.3.1"
+gunicorn = "~=23.0"
+django-open-humans = "==0.2.0"
+pandas = "~=2.2"
+arrow = "~=1.3"
+django-timezone-field = "~=7.0"
+sentry-sdk = "~=2.13"
+open-humans-api = "==0.2.9"
+google-api-python-client = "~=2.143"
+google-auth = "~=2.34"
+google-auth-oauthlib = "~=1.2"
+google-auth-httplib2 = "~=0.2"
 
 [requires]
-python_version = '3.9'
-
-[pipenv]
-allow_prereleases = true
+python_version = '3.13'
