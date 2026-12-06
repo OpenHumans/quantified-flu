@@ -14,6 +14,7 @@ import arrow
 from django.contrib import messages
 from django.http import HttpResponse
 import os
+import secrets
 import urllib.parse
 
 from ohapi import api
@@ -139,6 +140,8 @@ def authorize_oura(request):
         "personal",
         "daily",
     ]
+    state = secrets.token_urlsafe(32)
+    request.session["oura_oauth2_state"] = state
     auth_params = {
         "client_id": os.getenv("OURA_CLIENT_ID"),
         "redirect_uri": request.build_absolute_uri(
@@ -146,15 +149,20 @@ def authorize_oura(request):
         ),
         "scope": " ".join(scopes),
         "response_type": "code",
-        "state": os.getenv("SECRET_KEY"),
+        "state": state,
     }
     return redirect(auth_endpoint + urllib.parse.urlencode(auth_params))
 
 
 def complete_oura(request):
-
-    if request.GET.get("state") != os.getenv("SECRET_KEY") or request.GET.get("error"):
-        return redirect("info")
+    expected_state = request.session.pop("oura_oauth2_state", None)
+    state = request.GET.get("state") or ""
+    if (
+        not expected_state
+        or not secrets.compare_digest(state, expected_state)
+        or request.GET.get("error")
+    ):
+        return redirect("/")
 
     res = requests.post(
         "https://api.ouraring.com/oauth/token",
