@@ -141,14 +141,26 @@ class RetrospectiveEventDetailView(IsAuthorizedMixin, IsOwnerOrPublicMixin, Upda
         return reverse("retrospective:view_event", kwargs={"event_id": self.object.id})
 
 
-class AnalysisDetailView(IsOwnerOrPublicMixin, DetailView):
+class AnalysisDetailView(IsAuthorizedMixin, DetailView):
     model = RetrospectiveEventAnalysis
     pk_url_kwarg = "analysis_id"
     template_name = "retrospective/graph_view.html"
     graph_data = False
 
+    def is_authorized(self):
+        """
+        An analysis belongs to its event: anyone may see it once the event is
+        published, and otherwise only the event's owner.
+        """
+        event = self.object.event
+        if event.published:
+            return True
+        user = self.request.user
+        if user.is_anonymous:
+            return False
+        return event.member == user.openhumansmember
+
     def get(self, request, *args, **kwargs):
-        self.object = self.get_object()
         if self.graph_data:
             return HttpResponse(self.object.graph_data, content_type="application/json")
         return super().get(request, *args, **kwargs)
