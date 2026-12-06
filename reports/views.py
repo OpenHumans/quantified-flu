@@ -4,7 +4,7 @@ import json
 import pytz
 
 from django.contrib import messages
-from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth import get_user_model, login
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.shortcuts import render, redirect, reverse
@@ -41,14 +41,22 @@ class CheckTokenMixin:
         self.token = None
         token_string = request.GET.get("login_token", None)
         if token_string:
-            # Logout to avoid potential confusion if token is attempt to switch user.
-            logout(request)
-            try:
-                self.token = ReportToken.objects.get(token=token_string)
-                if self.token.is_valid():
-                    login(request, self.token.member.user)
-            except ReportToken.DoesNotExist:
-                pass
+            token = ReportToken.objects.filter(token=token_string).first()
+            if token and token.is_valid():
+                if request.user.is_anonymous:
+                    login(request, token.member.user)
+                if request.user == token.member.user:
+                    self.token = token
+                else:
+                    # A link never switches a signed-in member to another
+                    # account, so a link someone else sends cannot sign this
+                    # browser in as them.
+                    messages.add_message(
+                        request,
+                        messages.WARNING,
+                        "This link is for a different account than the one you're "
+                        "signed in to, so it wasn't used. Sign out first to use it.",
+                    )
 
         # Either token login failed or user wasn't logged in.
         if request.user.is_anonymous:

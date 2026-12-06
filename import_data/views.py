@@ -5,7 +5,9 @@ import requests
 from requests_oauthlib import OAuth1Session
 import base64
 from django.conf import settings
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
+from django.views.decorators.http import require_POST
+from quantified_flu.oauth import new_oauth_state, oauth_state_matches
 from .models import FitbitMember, OuraMember, GoogleFitMember, GarminMember
 from retrospective.tasks import update_fitbit_data, update_oura_data, update_googlefit_data
 from import_data.helpers import post_to_slack
@@ -14,6 +16,7 @@ import arrow
 from django.contrib import messages
 from django.http import HttpResponse
 import os
+import secrets
 import urllib.parse
 
 from ohapi import api
@@ -26,10 +29,32 @@ logger = logging.getLogger('import_data.views')
 
 fitbit_authorize_url = "https://www.fitbit.com/oauth2/authorize"
 fitbit_token_url = "https://api.fitbit.com/oauth2/token"
+fitbit_scopes = "activity nutrition heartrate location nutrition profile settings sleep social weight"
+
+# The largest Garmin push notification body read into memory.
+GARMIN_PUSH_MAX_BYTES = 100 * 1024 * 1024
 
 
-# Create your views here.
+def authorize_fitbit(request):
+    params = {
+        "response_type": "code",
+        "client_id": settings.FITBIT_CLIENT_ID,
+        "scope": fitbit_scopes,
+        "state": new_oauth_state(request, "fitbit_oauth2_state"),
+    }
+    return redirect(
+        fitbit_authorize_url
+        + "?"
+        + urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+    )
+
+
 def complete_fitbit(request):
+    if not oauth_state_matches(request, "fitbit_oauth2_state") or "code" not in request.GET:
+        messages.warning(
+            request, "Connecting your Fitbit account did not finish. Please try again."
+        )
+        return redirect("/")
 
     code = request.GET["code"]
 
@@ -38,7 +63,6 @@ def complete_fitbit(request):
     encode_fitbit_auth = (
         str(settings.FITBIT_CLIENT_ID) + ":" + str(settings.FITBIT_CLIENT_SECRET)
     )
-    print(encode_fitbit_auth)
     b64header = base64.b64encode(encode_fitbit_auth.encode("UTF-8")).decode("UTF-8")
     # Add the payload of code and grant_type. Construct headers
     payload = {"code": code, "grant_type": "authorization_code"}
@@ -139,6 +163,7 @@ def authorize_oura(request):
         "personal",
         "daily",
     ]
+    state = new_oauth_state(request, "oura_oauth2_state")
     auth_params = {
         "client_id": os.getenv("OURA_CLIENT_ID"),
         "redirect_uri": request.build_absolute_uri(
@@ -146,15 +171,14 @@ def authorize_oura(request):
         ),
         "scope": " ".join(scopes),
         "response_type": "code",
-        "state": os.getenv("SECRET_KEY"),
+        "state": state,
     }
     return redirect(auth_endpoint + urllib.parse.urlencode(auth_params))
 
 
 def complete_oura(request):
-
-    if request.GET.get("state") != os.getenv("SECRET_KEY") or request.GET.get("error"):
-        return redirect("info")
+    if not oauth_state_matches(request, "oura_oauth2_state") or request.GET.get("error"):
+        return redirect("/")
 
     res = requests.post(
         "https://api.ouraring.com/oauth/token",
@@ -289,28 +313,41 @@ def update_googlefit(request):
 
 @csrf_exempt
 def garmin_dailies(request):
-    if request.method == "POST":
-        content = json.loads(request.body)
-        #post_to_slack("message:"+str(content)[:1000])
-        handle_dailies.delay(content)
-        return HttpResponse(status=200)
-    else:
+    if request.method != "POST":
         return HttpResponse(status=405)
+    if int(request.META.get("CONTENT_LENGTH") or 0) > GARMIN_PUSH_MAX_BYTES:
+        return HttpResponse(status=413)
+    body = request.read(GARMIN_PUSH_MAX_BYTES + 1)
+    if len(body) > GARMIN_PUSH_MAX_BYTES:
+        return HttpResponse(status=413)
+    handle_dailies.delay(json.loads(body))
+    return HttpResponse(status=200)
 
 
 def authorize_garmin(request):
-    print(request.user.openhumansmember)
     garmin = garmin_oauth.GarminHealth(settings.GARMIN_KEY, settings.GARMIN_SECRET)
     # oauth1 leg 1
-    garmin.fetch_oauth_token()
-    oauth_callback = request.build_absolute_uri(reverse('import_data:complete-garmin', kwargs={"resource_owner_secret": garmin.resource_owner_secret}))
+    request_token = garmin.fetch_oauth_token()
+    # The request token's secret stays in this session, so only the browser
+    # that started the flow can finish it.
+    request.session["garmin_request_token"] = request_token["oauth_token"]
+    request.session["garmin_request_token_secret"] = request_token["oauth_token_secret"]
+    oauth_callback = request.build_absolute_uri(reverse('import_data:complete-garmin'))
     # oauth1 leg 2
     authorization_url = garmin.fetch_authorization_url(oauth_callback)
 
     return redirect(authorization_url)
 
 
-def complete_garmin(request, resource_owner_secret):
+def complete_garmin(request):
+    request_token = request.session.pop("garmin_request_token", None)
+    resource_owner_secret = request.session.pop("garmin_request_token_secret", None)
+    returned_token = request.GET.get("oauth_token") or ""
+    if not request_token or not secrets.compare_digest(returned_token, request_token):
+        messages.warning(request, ("Connecting your Garmin account did not finish. "
+                                   "Please try again."))
+        return redirect('/')
+
     authorization_response = settings.OPENHUMANS_APP_BASE_URL + request.get_full_path()
     garmin = garmin_oauth.GarminHealth(settings.GARMIN_KEY, settings.GARMIN_SECRET)
     # oauth1 leg 3
@@ -341,22 +378,31 @@ def complete_garmin(request, resource_owner_secret):
 
 @csrf_exempt
 def remove_garmin(request):
+    """
+    Garmin sends its deregistration notices here, with no session. A signed-in
+    member removes their Garmin account here too, with a CSRF-checked POST.
+    """
+    if request.user.is_authenticated:
+        return remove_garmin_for_member(request)
+    return HttpResponse(status=200)
 
-    if hasattr(request, 'user') and hasattr(request.user, 'openhumansmember'):
-        oauth = OAuth1Session(
-            client_key=settings.GARMIN_KEY,
-            client_secret=settings.GARMIN_SECRET,
-            resource_owner_key=request.user.openhumansmember.garmin_member.access_token,
-            resource_owner_secret=request.user.openhumansmember.garmin_member.access_token_secret)
 
-        res = oauth.delete(url="https://healthapi.garmin.com/wellness-api/rest/user/registration")
-        print("deleted {}".format(res))
-        print(res.content)
-
-        request.user.openhumansmember.garmin_member.delete()
-        messages.info(request,
-                  "Your Garmin account has been successfully deleted.")
+@csrf_protect
+@require_POST
+def remove_garmin_for_member(request):
+    garmin_member = getattr(request.user.openhumansmember, 'garmin_member', None)
+    if garmin_member is None:
         return redirect('/')
-    else:
-        # called by Garmin API itself
-        return HttpResponse(status=200)
+
+    oauth = OAuth1Session(
+        client_key=settings.GARMIN_KEY,
+        client_secret=settings.GARMIN_SECRET,
+        resource_owner_key=garmin_member.access_token,
+        resource_owner_secret=garmin_member.access_token_secret)
+    res = oauth.delete(url="https://healthapi.garmin.com/wellness-api/rest/user/registration")
+    logger.info("Garmin deregistration returned %s", res.status_code)
+
+    garmin_member.delete()
+    messages.info(request,
+                  "Your Garmin account has been successfully deleted.")
+    return redirect('/')

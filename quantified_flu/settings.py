@@ -113,7 +113,6 @@ TIME_ZONE = "UTC"
 
 USE_I18N = True
 
-USE_L10N = True
 
 USE_TZ = True
 
@@ -126,7 +125,6 @@ STATIC_URL = "/static/"
 
 MEDIA_ROOT = os.path.join(BASE_DIR, "managedfiles")
 MEDIA_URL = "/files/"
-DATA_UPLOAD_MAX_MEMORY_SIZE = None # to allow garmin to send us big data bodies
 
 # openhumans configurations
 OPENHUMANS_APP_BASE_URL = os.getenv("OPENHUMANS_APP_BASE_URL", "http://localhost:5000")
@@ -134,6 +132,7 @@ OPENHUMANS_CLIENT_ID = os.getenv("OPENHUMANS_CLIENT_ID", "your_client_id")
 OPENHUMANS_CLIENT_SECRET = os.getenv("OPENHUMANS_CLIENT_SECRET", "your_client_secret")
 
 LOGIN_REDIRECT_URL = "/"
+LOGOUT_REDIRECT_URL = "/"
 
 # celery setup
 CELERY_BROKER_URL = os.getenv("REDIS_URL")
@@ -168,6 +167,14 @@ SLACK_WEBHOOK_URL = os.getenv("SLACK_WEBHOOK_URL")
 # Configure Django App for Heroku.
 if ON_HEROKU:
     django_heroku.settings(locals())
+    # django-heroku sets STATICFILES_STORAGE, which Django 5.1 and later
+    # ignore; STORAGES is the setting they read.
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {
+            "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        },
+    }
 
 
 REMOTE = os.getenv("REMOTE")

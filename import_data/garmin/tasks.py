@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import secrets
 import time
 
 from import_data.models import GarminMember
@@ -7,7 +8,7 @@ from ohapi import api
 from import_data.helpers import write_jsonfile_to_tmp_dir, download_to_json, unix_time_seconds
 from retrospective.tasks import analyze_existing_events, analyze_existing_reports
 
-from celery.decorators import task
+from celery import shared_task
 from collections import defaultdict
 from requests_oauthlib import OAuth1Session
 from django.conf import settings
@@ -19,7 +20,7 @@ DAYS_PER_BACKFILL = 10
 SLEEP_BETWEEN_BACKFILL_CALLS_SECS = 10
 
 
-@task
+@shared_task
 def handle_backfill(garmin_user_id):
     garmin_member = GarminMember.objects.get(userid=garmin_user_id)
     oauth = OAuth1Session(
@@ -52,9 +53,30 @@ def handle_backfill(garmin_user_id):
     return res
 
 
-@task
+def authenticated_dailies(data):
+    """
+    Keep only the summaries whose userAccessToken is the stored token of the
+    Garmin user they name. The push endpoint is public, so a summary that
+    does not carry its user's token did not come from Garmin.
+    """
+    summaries = data.get('dailies', [])
+    user_ids = {summary.get('userId') for summary in summaries}
+    tokens = dict(
+        GarminMember.objects.filter(userid__in=user_ids).values_list('userid', 'access_token')
+    )
+    return {
+        'dailies': [
+            summary for summary in summaries
+            if tokens.get(summary.get('userId'))
+            and secrets.compare_digest(str(summary.get('userAccessToken') or ''),
+                                       tokens[summary['userId']])
+        ]
+    }
+
+
+@shared_task
 def handle_dailies(json):
-    user_maps = dailies_to_user_maps(json)
+    user_maps = dailies_to_user_maps(authenticated_dailies(json))
 
     for user_id in user_maps:
         # get existing file and merge
