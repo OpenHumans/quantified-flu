@@ -16,10 +16,18 @@ Including another URLconf
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
 from django.views.generic import TemplateView
 
-from .views import logout_user, HomeView, about, delete_account, ManageAccountView
+from .views import (
+    logout_user,
+    HomeView,
+    about,
+    complete_openhumans,
+    delete_account,
+    login_openhumans,
+    ManageAccountView,
+)
 
 
 def trigger_error(request):
@@ -49,5 +57,10 @@ urlpatterns = [
 urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
-# openhumans URLs
-urlpatterns += [path("openhumans/", include("openhumans.urls"))]
+# openhumans URLs. Login goes through this app's views, which check the OAuth
+# state, ahead of the package's own complete view.
+urlpatterns += [
+    path("openhumans/login/", login_openhumans, name="login-openhumans"),
+    re_path(r"^openhumans/complete/?$", complete_openhumans),
+    path("openhumans/", include("openhumans.urls")),
+]

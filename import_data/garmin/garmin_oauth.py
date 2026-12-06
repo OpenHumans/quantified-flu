@@ -169,7 +169,7 @@ class GarminHealth(object):
         # request token (step 1/3)
         _LOGGER.debug("Initializing OAuth1 (1/3) authentication to %s",
                       REQUEST_TOKEN_URL)
-        self.oauth.fetch_request_token(REQUEST_TOKEN_URL)
+        return self.oauth.fetch_request_token(REQUEST_TOKEN_URL)
 
     def fetch_authorization_url(self, oauth_callback):
 

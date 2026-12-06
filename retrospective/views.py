@@ -206,7 +206,7 @@ class PublicRetrospectiveEventsView(ListView):
             {
                 "published_member_reports": published_member_reports,
                 "any_member_reports": any_member_reports,
-                "openhumans_login_url": OpenHumansMember.get_auth_url(),
+                "openhumans_login_url": reverse("login-openhumans"),
             }
         )
         return context

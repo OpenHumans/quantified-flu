@@ -16,6 +16,17 @@ import time
 logger = logging.getLogger(__name__)
 
 
+class FitbitRateLimited(Exception):
+    pass
+
+
+def fitbit_get(url, headers):
+    response = requests.get(url=url, headers=headers)
+    if response.status_code == 429:
+        raise FitbitRateLimited()
+    return response
+
+
 def fetch_fitbit_data(fitbit_member):
     """
     Fetches all of the fitbit data for a given user
@@ -205,10 +216,7 @@ def fetch_fitbit_data(fitbit_member):
             final_url = fitbit_api_base_url + url["url"].format(user_id=user_id)
             # Fetch the data
             print(final_url)
-            r = requests.get(
-                url=final_url,
-                headers=headers,
-            )
+            r = fitbit_get(final_url, headers)
             time.sleep(25)
 
             # print(fitbit_data)
@@ -247,10 +255,7 @@ def fetch_fitbit_data(fitbit_member):
                 )
                 # Fetch the data
                 print(final_url)
-                r = requests.get(
-                    url=final_url,
-                    headers=headers,
-                )
+                r = fitbit_get(final_url, headers)
 
                 # print([url['name']]['blah'])
                 # print([str(year)])
@@ -292,11 +297,7 @@ def fetch_fitbit_data(fitbit_member):
                 )
                 # Fetch the data
                 print(final_url)
-                r = rr.get(
-                    url=final_url,
-                    headers=headers,
-                    realms=["Fitbit", "fitbit-{}".format(fitbit_member.member.oh_id)],
-                )
+                r = fitbit_get(final_url, headers)
 
                 fitbit_data[url["name"]][month] = r.json()
 
@@ -304,11 +305,11 @@ def fetch_fitbit_data(fitbit_member):
         fitbit_member.last_updated = arrow.now().format()
         fitbit_member.save()
 
-    except:
-        logging.info("Requests-respectful reports rate limit hit.")
-        print("hit requests respectful rate limit, going to requeue")
+    except FitbitRateLimited:
+        logger.info("Fitbit rate limit hit for member %s, requeueing", fitbit_member.id)
         restart_job = "yes please"
-        # raise RateLimitException()
+    except Exception:
+        logger.exception("Fitbit fetch failed for member %s", fitbit_member.id)
     finally:
         print("calling finally")
         # print(fitbit_data)
